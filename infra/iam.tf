@@ -28,3 +28,8 @@ resource "aws_iam_instance_profile" "api" {
   name_prefix = "api-"
   role        = aws_iam_role.api.name
 }
+
+resource "aws_iam_role_policy_attachment" "ssm" {
+  role       = aws_iam_role.api.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}

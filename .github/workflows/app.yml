@@ -2,9 +2,11 @@ name: Application
 on:
   push:
     branches: [main]
-    paths: ["cloud-app/**", "composer.json", ".github/workflows/app.yml"]
+    paths: ["cloud-app/**", ".github/workflows/app.yml"]
   workflow_dispatch:
 concurrency: app
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -43,10 +45,10 @@ jobs:
             for id in $ids; do
               cmd=$(aws ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript \
                 --parameters "$params" --query Command.CommandId --output text)
+              sleep 3
               aws ssm wait command-executed --command-id "$cmd" --instance-id "$id"
               echo "Updated $2 on $id"
             done
           }
-          # Check these two server paths against ansible/tasks/app.yml and api.yml
           deploy "$APP_SERVER" cloud-app/app/index.php /var/www/html/index.php
           deploy "$API_SERVER" cloud-app/api/index.php /var/www/html/index.php
