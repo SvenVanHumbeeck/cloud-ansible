@@ -4,6 +4,7 @@
   become: true
   vars:
     php_version: "8.3"
+    app_dir: /opt/application/cloud-app
 
   tasks:
     - name: Install common packages
@@ -27,15 +28,15 @@
     - name: Install PHP dependencies
       ansible.builtin.command: composer install --no-dev --no-interaction
       args:
-        chdir: /opt/application
-        creates: /opt/application/vendor/autoload.php
+        chdir: "{{ app_dir }}"
+        creates: "{{ app_dir }}/vendor/autoload.php"
       environment:
         COMPOSER_ALLOW_SUPERUSER: "1"
         HOME: /root
 
     - name: Make the AWS SDK available to the PHP code
       ansible.builtin.file:
-        src: /opt/application/vendor
+        src: "{{ app_dir }}/vendor"
         dest: /var/www/vendor
         state: link
         force: true
@@ -51,7 +52,7 @@
 
     - name: Deploy the code for this role
       ansible.builtin.copy:
-        src: "/opt/application/{{ server_role }}/index.php"
+        src: "{{ app_dir }}/{{ server_role }}/index.php"
         dest: /var/www/html/index.php
         remote_src: true
         mode: "0644"
