@@ -1,6 +1,6 @@
 data "aws_ami" "ubuntu" {
   most_recent = true
-  owners      = ["099720109477"] # Canonical
+  owners      = ["099720109477"]
 
   filter {
     name   = "name"
@@ -24,7 +24,7 @@ locals {
   }
 }
 
-# ---------- API: single instance ----------
+#setup for api
 resource "aws_launch_template" "api" {
   name_prefix            = "api-template-"
   image_id               = data.aws_ami.ubuntu.id
@@ -59,13 +59,12 @@ resource "aws_instance" "api" {
 
   depends_on = [aws_route_table_association.public]
 
-  # a new app/infra version means a new launch template version, so rebuild the instance
   lifecycle {
     replace_triggered_by = [aws_launch_template.api]
   }
 }
 
-# ---------- APP: launch template for the Auto Scaling group ----------
+#setup for app
 resource "aws_launch_template" "app" {
   name_prefix            = "app-template-"
   image_id               = data.aws_ami.ubuntu.id
