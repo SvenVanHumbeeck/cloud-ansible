@@ -1,0 +1,52 @@
+name: Application
+on:
+  push:
+    branches: [main]
+    paths: ["cloud-app/**", "composer.json", ".github/workflows/app.yml"]
+  workflow_dispatch:
+concurrency: app
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: PHP syntax test
+        run: |
+          php -l cloud-app/app/index.php
+          php -l cloud-app/api/index.php
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Copy the PHP files to the running servers (AWS SSM)
+        env:
+          APP_SERVER: ${{ vars.APP_SERVER_NAME }}
+          API_SERVER: ${{ vars.API_SERVER_NAME }}
+        run: |
+          set -euo pipefail
+          deploy() { # $1 = Name tag, $2 = local file, $3 = path on the server
+            ids=$(aws ec2 describe-instances \
+              --filters "Name=tag:Name,Values=$1" Name=instance-state-name,Values=running \
+              --query 'Reservations[].Instances[].InstanceId' --output text)
+            [ -n "$ids" ] || { echo "No running server named $1"; exit 1; }
+            file=$(base64 -w0 "$2")
+            params=$(jq -n --arg c "echo $file | base64 -d > $3" '{commands: [$c]}')
+            for id in $ids; do
+              cmd=$(aws ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript \
+                --parameters "$params" --query Command.CommandId --output text)
+              aws ssm wait command-executed --command-id "$cmd" --instance-id "$id"
+              echo "Updated $2 on $id"
+            done
+          }
+          # Check these two server paths against ansible/tasks/app.yml and api.yml
+          deploy "$APP_SERVER" cloud-app/app/index.php /var/www/html/index.php
+          deploy "$API_SERVER" cloud-app/api/index.php /var/www/html/index.php

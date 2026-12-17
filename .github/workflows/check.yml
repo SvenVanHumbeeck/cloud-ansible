@@ -1,0 +1,67 @@
+name: Drift and security check
+on:
+  schedule:
+    - cron: "17 6 * * *" # daily, UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency: infra
+defaults:
+  run:
+    working-directory: infra
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: terraform init
+      - name: Run checks and build report
+        run: |
+          set -uo pipefail
+          problems=0
+          echo "# Infrastructure report $(date -u +%F)" > report.md
+
+          # 1. Drift: exit code 0 = none, 2 = differences, 1 = error
+          code=0
+          terraform plan -input=false -no-color -detailed-exitcode > plan.txt 2>&1 || code=$?
+          if [ "$code" -ne 0 ]; then
+            problems=1
+            { echo "## Drift or plan error (exit $code)"; echo '```'; tail -n 150 plan.txt; echo '```'; } >> report.md
+          fi
+
+          # 2. Security of the Terraform code
+          pip install -q checkov
+          if ! checkov -d . --framework terraform --check CKV_AWS_8,CKV_AWS_24,CKV_AWS_25,CKV_AWS_79 --compact --quiet > checkov.txt 2>&1; then
+            problems=1
+            { echo "## Checkov findings"; echo '```'; cat checkov.txt; echo '```'; } >> report.md
+          fi
+
+          # 3. Live security groups: anything but 80/443 open to the internet
+          aws ec2 describe-security-groups --output json > sg.json || exit 1
+          jq -r '.SecurityGroups[] | .GroupName as $n | .IpPermissions[]
+            | select(any(.IpRanges[]?; .CidrIp=="0.0.0.0/0") or any(.Ipv6Ranges[]?; .CidrIpv6=="::/0"))
+            | select((.FromPort==.ToPort and (.FromPort==80 or .FromPort==443)) | not)
+            | "- \($n): protocol \(.IpProtocol), ports \(.FromPort // "all")-\(.ToPort // "all") open to the internet"' sg.json > open.txt
+          if [ -s open.txt ]; then
+            problems=1
+            { echo "## Open ports"; cat open.txt; } >> report.md
+          fi
+
+          echo "PROBLEMS=$problems" >> "$GITHUB_ENV"
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Send report
+        if: env.PROBLEMS == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue create --title "Drift/security alert $(date -u +%F)" --body-file report.md

@@ -1,0 +1,27 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+*.auto.tfvars
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+
+# Secrets and keys
+.env
+*.pem
+*.key
+ec2key
+ec2key.pub
+
+# PHP / Composer (servers run composer install themselves)
+vendor/
+
+# Editors and OS
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
